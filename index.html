@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gesture Phoenix - 3D Gesture Canvas</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background: #05060a;
+        color: #f5f5f5;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+
+      .app-title {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 18px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.85);
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .stage {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        border-radius: 0;
+        overflow: hidden;
+        box-shadow: none;
+        background: radial-gradient(circle at top, #1c2540 0, #05060a 60%);
+      }
+
+      #webcam {
+        position: absolute;
+        bottom: 16px;
+        right: 16px;
+        width: 260px;
+        height: 195px; /* 4:3 preview window */
+        object-fit: cover;
+        filter: brightness(0.8) saturate(0.9);
+        opacity: 0.6;
+        border-radius: 12px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        transform: scaleX(-1); /* mirror like a selfie cam */
+        z-index: 10;
+      }
+
+      #three-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .debug-overlay {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: rgba(5, 6, 10, 0.78);
+        color: #e6e6e6;
+        font-size: 11px;
+        line-height: 1.5;
+        letter-spacing: 0.03em;
+        z-index: 30;
+        min-width: 180px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        backdrop-filter: blur(8px);
+      }
+
+      .debug-overlay .label {
+        text-transform: uppercase;
+        font-size: 10px;
+        color: rgba(255, 255, 255, 0.55);
+        margin-bottom: 2px;
+      }
+
+      .debug-overlay .value {
+        font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+        font-size: 11px;
+      }
+
+      .debug-overlay-row + .debug-overlay-row {
+        margin-top: 4px;
+      }
+
+      .footer-hint {
+        position: absolute;
+        bottom: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 11px;
+        color: rgba(255, 255, 255, 0.65);
+        text-align: center;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .footer-hint span {
+        opacity: 0.9;
+      }
+
+      .footer-hint strong {
+        font-weight: 600;
+      }
+
+      .hand-cursor {
+        position: absolute;
+        width: 18px;
+        height: 18px;
+        border-radius: 999px;
+        border: 2px solid rgba(255, 80, 80, 0.95);
+        background: radial-gradient(circle at 30% 30%, #ffdddd 0, #ff4b4b 55%, transparent 70%);
+        box-shadow: 0 0 0 2px rgba(255, 75, 75, 0.35),
+          0 0 18px rgba(255, 90, 90, 0.9);
+        pointer-events: none;
+        transform: translate(-50%, -50%);
+        opacity: 0;
+        transition: opacity 0.15s ease-out;
+        z-index: 25;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app-title">Gesture&nbsp;Phoenix · Hand‑Controlled 3D Canvas</div>
+
+    <div class="stage" id="stage-root">
+      <video id="webcam" autoplay playsinline></video>
+      <canvas id="three-canvas"></canvas>
+
+      <div class="hand-cursor" id="hand-cursor"></div>
+
+      <div class="debug-overlay" id="debug-overlay">
+        <div class="debug-overlay-row">
+          <div class="label">Gesture</div>
+          <div class="value" id="debug-gesture">OPEN</div>
+        </div>
+        <div class="debug-overlay-row">
+          <div class="label">Hand (x, y)</div>
+          <div class="value" id="debug-hand">– , –</div>
+        </div>
+        <div class="debug-overlay-row">
+          <div class="label">Raw 4 (px)</div>
+          <div class="value" id="debug-raw4">– , –</div>
+        </div>
+        <div class="debug-overlay-row">
+          <div class="label">Raw 8 (px)</div>
+          <div class="value" id="debug-raw8">– , –</div>
+        </div>
+        <div class="debug-overlay-row">
+          <div class="label">Pinch dist (px)</div>
+          <div class="value" id="debug-distance">–</div>
+        </div>
+        <div class="debug-overlay-row">
+          <div class="label">Selected object</div>
+          <div class="value" id="debug-selected">none</div>
+        </div>
+      </div>
+
+      <div class="footer-hint">
+        <span
+          >Pinch to grab &amp; move · Mouse drag works too · Video is dimmed
+          background only</span
+        >
+      </div>
+    </div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <!-- MediaPipe Hands & Camera Utils (loaded but we drive via getUserMedia) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+    <!-- Local scripts -->
+    <script src="./scene.js"></script>
+    <script src="./gesture.js"></script>
+    <script src="./main.js"></script>
+  </body>
+  </html>
